@@ -3,25 +3,8 @@
 
 const fs = require('fs')
 const path = require('path')
-const pako = require('pako')
 const process = require('process');
 const argv = process.argv
-
-const { JSDOM } = require('jsdom')
-
-global.window = new JSDOM().window
-global.document = window.document
-global.XMLSerializer = window.XMLSerializer
-global.navigator = window.navigator
-
-const { mxGraph, mxCodec, mxUtils, mxConstants } = require('mxgraph')()
-
-let defaultStyle = ''
-defaultStyle = mxUtils.setStyle(defaultStyle, mxConstants.STYLE_SHAPE, mxConstants.SHAPE_IMAGE)
-defaultStyle = mxUtils.setStyle(defaultStyle, mxConstants.STYLE_VERTICAL_LABEL_POSITION, mxConstants.ALIGN_BOTTOM)
-defaultStyle = mxUtils.setStyle(defaultStyle, mxConstants.STYLE_VERTICAL_ALIGN, mxConstants.ALIGN_TOP)
-defaultStyle = mxUtils.setStyle(defaultStyle, mxConstants.STYLE_IMAGE_ASPECT, 1)
-defaultStyle = mxUtils.setStyle(defaultStyle, mxConstants.STYLE_ASPECT, 'fixed')
 
 
 const library = argv.map((arg) => {
@@ -33,20 +16,35 @@ const library = argv.map((arg) => {
     const title = path.basename(arg, '.svg').replace(/-/g, ' ')
     console.log('Add to library', title);
 
-    const svg = fs.readFileSync(arg)
-    const image = 'data:image/svg+xml,' + Buffer.from(svg).toString('base64')
-    const style = mxUtils.setStyle(defaultStyle, mxConstants.STYLE_IMAGE, image)
+    const svgBuffer = fs.readFileSync(arg)
+    const svg = svgBuffer.toString()
+    const image = 'data:image/svg+xml;base64,' + Buffer.from(svg).toString('base64')
+    // Use simple `data` field with data URI (more compatible with draw.io library files)
+    // Preserve aspect ratio by computing width/height from viewBox or width/height attrs
+    let w = 80, h = 80
 
-    const graph = new mxGraph()
-    const parent = graph.getDefaultParent();
-    graph.getModel().beginUpdate()
-    graph.insertVertex(parent, null, '', 0, 0, argv.size, argv.size, style)
-    graph.getModel().endUpdate()
-    const modelNode = new mxCodec().encode(graph.getModel())
-    const modelXML = mxUtils.getXml(modelNode)
-    const xml = Buffer.from(pako.deflateRaw(encodeURIComponent(modelXML))).toString('base64')
+    // Try viewBox first: 'minX minY width height'
+    const vbMatch = svg.match(/viewBox\s*=\s*"([^"]+)"/i)
+    if (vbMatch) {
+        const parts = vbMatch[1].trim().split(/\s+/).map(Number)
+        if (parts.length === 4 && parts[2] > 0 && parts[3] > 0) {
+            const vbW = parts[2], vbH = parts[3]
+            h = Math.max(1, Math.round(w * vbH / vbW))
+        }
+    } else {
+        // Fallback to explicit width/height attributes (may include units)
+        const widthMatch = svg.match(/width\s*=\s*"([\d.]+)(?:px)?"/i)
+        const heightMatch = svg.match(/height\s*=\s*"([\d.]+)(?:px)?"/i)
+        if (widthMatch && heightMatch) {
+            const svgW = parseFloat(widthMatch[1])
+            const svgH = parseFloat(heightMatch[1])
+            if (svgW > 0 && svgH > 0) {
+                h = Math.max(1, Math.round(w * svgH / svgW))
+            }
+        }
+    }
 
-    return { title, xml, w: 80, h: 80 }
+    return { title, data: image, w: w, h: h, aspect: 'fixed' }
 })
 
 // remove skipped (null) entries
