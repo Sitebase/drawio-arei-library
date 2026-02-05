@@ -9,10 +9,21 @@ const argv = process.argv
 
 const { JSDOM } = require('jsdom')
 
-global.window = new JSDOM().window
-global.document = window.document
-global.XMLSerializer = window.XMLSerializer
-global.navigator = window.navigator
+const jsdomWindow = new JSDOM().window
+global.window = jsdomWindow
+global.document = jsdomWindow.document
+global.XMLSerializer = jsdomWindow.XMLSerializer
+try {
+    global.navigator = jsdomWindow.navigator
+} catch (e) {
+    const desc = Object.getOwnPropertyDescriptor(global, 'navigator')
+    if (!desc || desc.configurable) {
+        Object.defineProperty(global, 'navigator', {
+            get: () => jsdomWindow.navigator,
+            configurable: true
+        })
+    }
+}
 
 const { mxGraph, mxCodec, mxUtils, mxConstants } = require('mxgraph')()
 
